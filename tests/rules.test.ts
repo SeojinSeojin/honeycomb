@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CELLS, COLUMNS, NEIGHBORS, TRIPLES, LINES, cellIndex, recipeFor, findWave, applyGravity, landingCell, Game, DEFAULT_CONFIG, type Board, type Color } from '../src/game/rules';
+import { CELLS, COLUMNS, NEIGHBORS, TRIPLES, LINES, cellIndex, recipeFor, WAX, waxChance, findWave, applyGravity, landingCell, Game, DEFAULT_CONFIG, type Board, type Color } from '../src/game/rules';
 import { playOut } from '../src/game/bots';
 
 const empty = (): Board => new Array(CELLS.length).fill(-1);
@@ -114,20 +114,70 @@ describe('cascades', () => {
 });
 
 describe('round', () => {
-  it('the day ends when the pollen supply runs out', () => {
-    const g = new Game(9);
-    let n = 0;
-    while (!g.over) { g.drop(g.legalColumns()[0]); n++; }
-    expect(g.endReason === 'supply' ? n === DEFAULT_CONFIG.supply : true).toBe(true);
-    expect(g.queue.length).toBe(0);
+  it('there is no fixed supply: careless play fills the hive and loses', () => {
+    for (let s = 1; s <= 10; s++) {
+      const g = new Game(s);
+      let n = 0;
+      while (!g.over) { const c = g.legalColumns(); g.drop(c[(n * 5 + s) % c.length]); n++; }
+      expect(g.endReason).toBe('full');
+      expect(n).toBeLessThan(DEFAULT_CONFIG.supply);
+      expect(g.legalColumns().length).toBe(0);
+    }
   });
+  it('wax lumps arrive more often as the day goes on, never two in a row', () => {
+    let early = 0, late = 0;
+    for (let s = 1; s <= 20; s++) {
+      const q = new Game(s).sequence;
+      early += q.slice(0, 30).filter((c) => c === WAX).length;
+      late += q.slice(100, 130).filter((c) => c === WAX).length;
+    }
+    expect(late).toBeGreaterThan(early * 1.5);
+    const g = new Game(42);
+    for (let i = 1; i < g.sequence.length; i++) expect(g.sequence[i] === WAX && g.sequence[i - 1] === WAX).toBe(false);
+    expect(waxChance(0)).toBeCloseTo(DEFAULT_CONFIG.waxStart);
+    expect(waxChance(10000)).toBe(DEFAULT_CONFIG.waxMax);
+  });
+  it('wax never forms a recipe', () => {
+    expect(recipeFor([WAX, 0, 0])).toBeNull();
+    expect(recipeFor([WAX, WAX, 1])).toBeNull();
+  });
+  it('a plain single recipe leaves neighbouring wax; a cascade or double brew melts it', () => {
+    const empty = () => new Array(CELLS.length).fill(-1) as (Color | -1)[];
+    const col = COLUMNS[3], n = col.length;
+    // single wave: wax next to a clover stays
+    const g = new Game(1);
+    g.board = empty();
+    g.board[col[n - 1]] = 0; g.board[col[n - 2]] = 0; // sun, sun
+    g.board[COLUMNS[2][COLUMNS[2].length - 1]] = WAX;
+    g.sequence[g.used] = 1; // rose completes the clover on top of the column
+    const ev = g.drop(3)!;
+    const waves = ev.filter((e) => e.kind === 'wave');
+    expect(waves.length).toBe(1);
+    expect(waves[0].kind === 'wave' && waves[0].wax.length).toBe(0);
+    expect(g.board.includes(WAX)).toBe(true);
+    // cascades / multi-brews do melt adjacent wax, for points
+    let melted = false;
+    for (let s = 1; s < 3000 && !melted; s++) {
+      const t = new Game(s);
+      for (let k = 0; k < 200 && !t.over && !melted; k++) {
+        const c = t.legalColumns();
+        const e2 = t.drop(c[(s * 3 + k * 5) % c.length])!;
+        for (const w of e2) if (w.kind === 'wave' && w.wax.length) {
+          melted = true;
+          expect(w.wave >= 2 || w.matches.length >= 2).toBe(true);
+          for (const i of w.wax) expect(t.board[i]).not.toBe(WAX);
+        }
+      }
+    }
+    expect(melted).toBe(true);
+  }, 60000);
   it('a full hive ends the day', () => {
     const g = new Game(3);
     // fill everything except one cell with a pattern that has no recipe (all sun)
     g.board = g.board.map(() => 0 as Color);
     const last = COLUMNS[6][0];
     g.board[last] = -1;
-    while (g.current !== 0) g.used++; // next pollen is sun: no recipe with all-sun
+    g.sequence[g.used] = 0; // next pollen is sun: no recipe with all-sun
     const ev = g.drop(6)!;
     expect(ev.some((e) => e.kind === 'end' && e.reason === 'full')).toBe(true);
   });
@@ -139,6 +189,6 @@ describe('round', () => {
   it('planning ahead clearly beats random drops', () => {
     let r = 0, s = 0;
     for (let k = 1; k <= 6; k++) { r += playOut(k, 'random').score; s += playOut(k, 'search').score; }
-    expect(s).toBeGreaterThan(r * 1.25);
+    expect(s).toBeGreaterThan(r * 1.4);
   }, 120000);
 });

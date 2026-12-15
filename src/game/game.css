@@ -8,7 +8,7 @@
 .panel .rc span { font-weight: 600; margin: 0 2px; color: var(--ink-soft); }
 .panel .note { font-size: 11px; color: var(--ink-soft); text-align: center; }
 body.wide .panel { right: 14px; top: 50%; transform: translateY(-50%); flex-direction: column; width: 170px; }
-body:not(.wide) .panel { left: 50%; transform: translateX(-50%); bottom: max(44px, calc(env(safe-area-inset-bottom) + 40px)); }
+body:not(.wide) .panel { left: 50%; transform: translateX(-50%); bottom: max(66px, calc(env(safe-area-inset-bottom) + 60px)); }
 body:not(.wide) .panel .rc svg { width: 18px; height: 18px; }
 .rules-recipes { display: flex; flex-direction: column; gap: 4px; align-items: center; margin: 6px 0; }
 .rules-recipes div { display: flex; align-items: center; gap: 3px; }
@@ -17,3 +17,7 @@ body:not(.wide) .panel .rc svg { width: 18px; height: 18px; }
 .pop { position: absolute; transform: translate(-50%, -50%); font-weight: 600; font-size: 18px; color: #fff; text-shadow: 0 2px 0 #b06a10, 0 0 8px rgba(120,60,0,0.45); animation: rise 1s ease-out forwards; white-space: nowrap; }
 .pop.big { font-size: 26px; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, -20%) scale(0.7); } 20% { opacity: 1; transform: translate(-50%, -60%) scale(1.1); } to { opacity: 0; transform: translate(-50%, -170%) scale(1); } }
+.panel .rc.wax span { font-size: 11px; font-weight: 400; }
+.overlay { z-index: 5; }
+.panel, .pops { z-index: 1; }
+body:not(.wide) .panel .rc.wax, body:not(.wide) .panel .note { display: none; }

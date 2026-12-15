@@ -11,7 +11,7 @@
 
 A cozy drop puzzle in a hexagonal hive. Drop pollen into the comb's columns. When three touching pollen match a honey recipe, they turn into honey, the pollen above falls into the gaps, and new recipes made by falling pollen are cascades worth much more.
 
-**Rule in one sentence:** drop pollen so that three touching ones make a recipe (two of one colour plus one partner colour), and chain cascades for big scores.
+**Rule in one sentence:** drop pollen so that three touching ones make a recipe (two of one colour plus one partner colour), chain cascades, and keep the hive from filling up with wax.
 
 ## Rules
 - **Board:** a radius-3 hexagon of 37 flat-top cells, in 7 vertical columns. Gravity pulls straight down each column.
@@ -19,7 +19,8 @@ A cozy drop puzzle in a hexagonal hive. Drop pollen into the comb's columns. Whe
 - **Recipes:** Clover is 2 Sun + 1 Rose. Rosehip is 2 Rose + 1 Sky. Lavender is 2 Sky + 1 Sun. The three pollen must form a connected group: a line or a little triangle. Three of one colour never clears.
 - **Resolution:** all matching triples are checked in a fixed order (bottom-most first, then left-most). Non-overlapping ones clear together as one wave, and each pollen can be used only once per wave. Then pollen falls and the check repeats until nothing matches.
 - **Scoring:** a recipe is worth 30 × wave², so the first wave scores ×1, the first cascade ×4, the next ×9. Several jars in the same wave add a bonus.
-- **End:** the day ends after 60 pollen, or earlier if the hive is full and nothing can be dropped. Best score is saved locally.
+- **Wax:** grey wax lumps (hexagon mark) arrive more and more often, starting at 8% and rising to 40% of drops. Wax never matches. It melts only next to a cascade (wave 2+) or a wave that brews two jars at once, for 10 × wave² points each.
+- **End:** pollen never runs out. The day ends when the hive is full and nothing can be dropped. Best score is saved locally.
 
 ## Controls
 - **Mouse:** click a column to drop.

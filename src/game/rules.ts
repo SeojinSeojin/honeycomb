@@ -9,12 +9,15 @@
  * exactly "two of X + one of Y" for one of the recipes below. All matching triples are enumerated in
  * a fixed order; non-overlapping ones are chosen greedily in that order (bottom-most first), cleared
  * together as one wave, tokens fall, and waves repeat until stable. Wave n multiplies its points by n.
- * The day ends when the pollen supply runs out or a drop is impossible (hive full).
+ * The day ends when a drop is impossible (the hive is full). Wax lumps arrive more and more often;
+ * they match nothing and melt when a recipe is brewed next to them.
  */
 import { Rng } from '../engine/rng';
 
 export const COLORS = ['sun', 'rose', 'sky'] as const; // yellow, pink, blue
-export type Color = 0 | 1 | 2;
+export type Color = 0 | 1 | 2 | 3;
+/** Wax lump: matches nothing; removed when a recipe is brewed next to it. */
+export const WAX: Color = 3;
 export const RADIUS = 3;
 
 export interface Recipe { id: string; name: string; pair: Color; single: Color; points: number }
@@ -110,12 +113,22 @@ export function landingCell(board: Board, column: number): number {
   return -1;
 }
 
-export interface Config { supply: number; weights: [number, number, number]; antiStreak: number; linesOnly: boolean; recipes: string[]; cascadePower: 1 | 2 }
-export const DEFAULT_CONFIG: Config = { supply: 60, weights: [1, 1, 1], antiStreak: 0.5, linesOnly: false, recipes: ['clover', 'rose', 'lavender'], cascadePower: 2 };
+export interface Config {
+  supply: number; weights: [number, number, number]; antiStreak: number; linesOnly: boolean; recipes: string[]; cascadePower: 1 | 2;
+  /** Wax chance starts at waxStart, grows by waxRamp per drop, capped at waxMax. */
+  waxStart: number; waxRamp: number; waxMax: number;
+  /** Minimum cascade wave that melts neighbouring wax (1 = any recipe). */
+  waxWave: number;
+}
+export const DEFAULT_CONFIG: Config = {
+  supply: 600, weights: [1, 1, 1], antiStreak: 0.5, linesOnly: false, recipes: ['clover', 'rose', 'lavender'], cascadePower: 2,
+  waxStart: 0.08, waxRamp: 0.006, waxMax: 0.4, waxWave: 2,
+};
+export const waxChance = (i: number, cfg: Config = DEFAULT_CONFIG) => Math.min(cfg.waxMax, cfg.waxStart + i * cfg.waxRamp);
 
 export type DropEvent =
   | { kind: 'drop'; column: number; cell: number; color: Color }
-  | { kind: 'wave'; wave: number; matches: { cells: number[]; recipe: Recipe; points: number }[]; points: number }
+  | { kind: 'wave'; wave: number; matches: { cells: number[]; recipe: Recipe; points: number }[]; wax: number[]; points: number }
   | { kind: 'fall'; moves: { from: number; to: number }[] }
   | { kind: 'end'; reason: 'supply' | 'full' };
 
@@ -126,6 +139,7 @@ export class Game {
   used = 0;
   score = 0;
   recipesMade = 0;
+  waxMelted = 0;
   bestWave = 0;
   over = false;
   endReason: 'supply' | 'full' | null = null;
@@ -134,9 +148,11 @@ export class Game {
     const rng = new Rng(seed);
     const seq: Color[] = [];
     for (let i = 0; i < cfg.supply; i++) {
+      const waxRoll = rng.float();
+      if (waxRoll < waxChance(i, cfg) && seq[i - 1] !== WAX) { seq.push(WAX); continue; }
       // weighted pick; a colour that just appeared twice in a row is less likely (keeps the mix lively)
       const w = cfg.weights.slice() as number[];
-      if (i >= 2 && seq[i - 1] === seq[i - 2]) w[seq[i - 1]] *= cfg.antiStreak;
+      if (i >= 2 && seq[i - 1] === seq[i - 2] && seq[i - 1] !== WAX) w[seq[i - 1]] *= cfg.antiStreak;
       const total = w.reduce((a, b) => a + b, 0);
       let x = rng.float() * total, pick: Color = 2;
       for (let c = 0; c < 3; c++) { x -= w[c]; if (x <= 0) { pick = c as Color; break; } }
@@ -165,11 +181,18 @@ export class Game {
       const matches = found.map((m) => ({ ...m, points: m.recipe.points * mult }));
       let points = matches.reduce((s, m) => s + m.points, 0);
       if (matches.length > 1) points += 20 * (matches.length - 1) * mult; // several jars at once
-      for (const m of found) for (const i of m.cells) this.board[i] = -1;
+      const cleared = new Set(found.flatMap((m) => m.cells));
+      // wax only melts in the heat of a cascade (wave 2+) or when several jars brew at once
+      const hot = wave >= this.cfg.waxWave || found.length >= 2;
+      const wax = hot ? [...new Set([...cleared].flatMap((i) => NEIGHBORS[i]).filter((j) => this.board[j] === WAX && !cleared.has(j)))] : [];
+      points += wax.length * 10 * mult;
+      for (const i of cleared) this.board[i] = -1;
+      for (const i of wax) this.board[i] = -1;
+      this.waxMelted += wax.length;
       this.score += points;
       this.recipesMade += found.length;
       this.bestWave = Math.max(this.bestWave, wave);
-      ev.push({ kind: 'wave', wave, matches, points });
+      ev.push({ kind: 'wave', wave, matches, wax, points });
       const moves = applyGravity(this.board);
       if (moves.length) ev.push({ kind: 'fall', moves });
     }

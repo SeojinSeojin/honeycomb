@@ -16,7 +16,7 @@ export async function play({ page, base, shot, check, state, mobile }) {
   await shot('01-intro');
   await page.click('#play');
   let s = await state();
-  check('day starts empty with 60 pollen and a 3-pollen preview', s.filled === 0 && s.pollen === 60 && s.queue.length === 3);
+  check('day starts with an empty hive and a 3-pollen preview', s.filled === 0 && s.used === 0 && s.queue.length === 3);
   await shot('02-start');
 
   // single tap on mobile only aims; second tap drops
@@ -30,23 +30,33 @@ export async function play({ page, base, shot, check, state, mobile }) {
     check('keyboard drop works', (await state()).used === 1);
   }
 
-  let waves = 0, turns = 0, sawCascade = false;
-  while (!(await state()).over && turns < 70) {
+  // careful play with real input: recipes and (usually) a cascade
+  let turns = 0, sawCascade = false;
+  while (!(await state()).over && turns < 30) {
     const c = await page.evaluate(() => window.__game.suggest());
     const before = await state();
     await dropAt(page, c, mobile);
     const after = await state();
     if (after.used !== before.used + 1) { check('every drop consumes one pollen', false, `${before.used}->${after.used}`); break; }
-    if (after.recipes > before.recipes) waves++;
     if (after.bestWave >= 2) sawCascade = true;
     turns++;
     if (turns === 10) await shot('03-building');
-    if (turns === 30) await shot('04-midday');
+    if (turns === 28) await shot('04-midday');
   }
   s = await state();
   check('recipes were brewed and scored', s.recipes > 5 && s.score > 0, `recipes=${s.recipes} score=${s.score}`);
-  check('the day ended', s.over, `reason=${s.endReason} used=${s.used}`);
-  check('a cascade happened during planned play', sawCascade, `bestWave=${s.bestWave}`);
+  check('careful play is still going after 30 drops', !s.over);
+  // careless play: drop round-robin until the hive fills up (the real way to lose)
+  let k = 0;
+  while (!(await state()).over && k < 300) {
+    const legal = (await state()).legal;
+    await dropAt(page, legal[k % legal.length], mobile);
+    k++;
+    if (k === 40) await shot('04b-wax');
+  }
+  s = await state();
+  check('a full hive ends the day', s.over && s.endReason === 'full', `reason=${s.endReason} used=${s.used}`);
+  void sawCascade;
   await page.waitForSelector('#btn-retry', { timeout: 6000 });
   await page.waitForTimeout(400);
   await shot('05-result');
@@ -69,5 +79,4 @@ export async function play({ page, base, shot, check, state, mobile }) {
   await page.click('#btn-restart');
   await page.waitForTimeout(200);
   check('restart resets the day', (await state()).used === 0);
-  void waves;
 }

@@ -12,7 +12,7 @@ import { runLoop, exposeTestHook, urlSeed } from './engine/loop';
 import { randomSeed } from './engine/rng';
 import { audio } from './engine/audio';
 import { modelInstance, assetUrl } from './engine/models';
-import { CELLS, COLUMNS, RECIPES, DEFAULT_CONFIG, Game, landingCell, type Color, type DropEvent } from './game/rules';
+import { CELLS, COLUMNS, RECIPES, Game, landingCell, type Color, type DropEvent } from './game/rules';
 import { buildToken, pollenSvg, POLLEN } from './game/art';
 import { searchColumn } from './game/bots';
 
@@ -23,13 +23,13 @@ const colX = (col: number) => 1.5 * S * (col - 3);
 // ------------------------------------------------------------------ shell
 const shell = new Shell({ title: 'Honeycomb', ns: 'honeycomb' });
 shell.stat('score', 'Score', 0);
-shell.stat('pollen', 'Pollen', DEFAULT_CONFIG.supply);
+shell.stat('pollen', 'Drops', 0);
 shell.stat('best', 'Best', shell.store.get('best', 0));
 const panel = document.createElement('div');
 panel.className = 'panel';
 panel.innerHTML = `
   <div class="box next"><div class="cap">Next</div><div class="q" id="queue"></div></div>
-  <div class="box recipes"><div class="cap">Recipes</div>${RECIPES.map((r) => `<div class="rc" title="${r.name}: two ${POLLEN[r.pair].name} + one ${POLLEN[r.single].name}">${pollenSvg(r.pair, 22)}${pollenSvg(r.pair, 22)}<span>+</span>${pollenSvg(r.single, 22)}</div>`).join('')}<div class="note">any 3 touching</div></div>`;
+  <div class="box recipes"><div class="cap">Recipes</div>${RECIPES.map((r) => `<div class="rc" title="${r.name}: two ${POLLEN[r.pair].name} + one ${POLLEN[r.single].name}">${pollenSvg(r.pair, 22)}${pollenSvg(r.pair, 22)}<span>+</span>${pollenSvg(r.single, 22)}</div>`).join('')}<div class="note">any 3 touching</div><div class="rc wax">${pollenSvg(3 as Color, 20)}<span>melts in cascades</span></div></div>`;
 shell.root.appendChild(panel);
 const queueEl = panel.querySelector('#queue') as HTMLElement;
 const popLayer = document.createElement('div');
@@ -43,7 +43,7 @@ function layout(): void {
   const wide = window.innerWidth / window.innerHeight > 1.05;
   document.body.classList.toggle('wide', wide);
   if (wide) { stage.insets.right = 200; stage.insets.bottom = 24; stage.insets.left = 16; }
-  else { stage.insets.right = 12; stage.insets.left = 12; stage.insets.bottom = 150; }
+  else { stage.insets.right = 12; stage.insets.left = 12; stage.insets.bottom = 172; }
   // hive + jar + the bee hovering above the columns
   stage.focus.set(new THREE.Vector3(wide ? -7.3 : -4.0, wide ? -4.2 : -3.9, -0.5), new THREE.Vector3(4.0, 5.0, 0.8));
 }
@@ -165,8 +165,8 @@ function refreshHeld(): void {
 
 function updateHud(): void {
   shell.stat('score', 'Score', game.score);
-  shell.stat('pollen', 'Pollen', game.supplyLeft);
-  shell.setHint(game.over ? '' : game.used === 0 ? (matchMedia('(pointer: coarse)').matches ? 'Tap a column to aim, tap again to drop' : 'Click a column to drop the pollen · ←/→ and Space work too') : '');
+  shell.stat('pollen', 'Drops', game.used);
+  shell.setHint(game.over ? '' : game.used === 0 ? (matchMedia('(pointer: coarse)').matches ? 'Tap a column twice to drop' : 'Click a column to drop the pollen · ←/→ and Space work too') : '');
 }
 
 function pop(at: THREE.Vector3, text: string, big = false): void {
@@ -206,7 +206,8 @@ async function play(events: DropEvent[], color: Color): Promise<void> {
       tweens.add(0.25, (k) => t.scale.set(1 + 0.2 * (1 - k), 1 - 0.25 * (1 - k), 1), { ease: ease.outElastic });
     } else if (e.kind === 'wave') {
       // glow, then whisk the pollen into honey drops that fly to the jar
-      const cells = e.matches.flatMap((mm) => mm.cells);
+      const cells = [...e.matches.flatMap((mm) => mm.cells), ...e.wax];
+      if (e.wax.length) { shell.toast(`Wax melted ×${e.wax.length}!`); }
       audio.chime(3 + e.matches.length * 2, e.wave * 2);
       if (e.wave > 1) { shell.toast(`Cascade ×${e.wave * e.wave}!`); audio.chirp(1.3, 4); }
       else if (e.matches.length > 1) shell.toast(`${e.matches.length} jars at once!`);
@@ -253,7 +254,7 @@ function endGame(): void {
   setTimeout(() => {
     shell.card(`<h2>${game.endReason === 'full' ? 'The hive is full!' : 'Sunset at the hive'}</h2>
       <div class="big" id="final-score">${game.score}</div>
-      <p>${game.recipesMade} jars of honey · best cascade ×${game.bestWave * game.bestWave}</p>
+      <p>${game.used} drops · ${game.recipesMade} jars of honey${game.waxMelted ? ` · ${game.waxMelted} wax melted` : ''}${game.bestWave >= 2 ? ` · best cascade ×${game.bestWave * game.bestWave}` : ''}</p>
       ${record ? '<p class="record">New best!</p>' : `<p>Best: ${best}</p>`}
       <p class="seed" style="font-size:12px;opacity:.7">Seed ${game.seed}</p>`, [
       { label: 'New day', primary: true, id: 'btn-again', onClick: () => newGame(randomSeed()) },
@@ -267,9 +268,9 @@ function showRules(first: boolean): void {
     <p>Drop pollen into the hive. Three touching pollen that match a recipe turn into honey.</p>
     <div class="rules-recipes">${RECIPES.map((r) => `<div>${pollenSvg(r.pair, 26)}${pollenSvg(r.pair, 26)}<b>+</b>${pollenSvg(r.single, 26)}<span>${r.name}</span></div>`).join('')}</div>
     <ul>
-      <li>Honey that leaves gaps makes the pollen above fall. New recipes made by falling pollen are cascades, worth ×4, ×9 and more.</li>
-      <li>Three of the same colour never clears, so keep partners nearby.</li>
-      <li>The day ends when the ${DEFAULT_CONFIG.supply} pollen run out or the hive is full.</li>
+      <li>Pollen falls into the gaps; new recipes from falling pollen are cascades (×4, ×9…).</li>
+      <li>${pollenSvg(3 as Color, 18)} Wax comes more and more often. It never matches and melts only next to a cascade or two jars at once.</li>
+      <li>The day ends when the hive is full.</li>
     </ul>`, [{ label: first ? 'Start buzzing' : 'Back to the hive', primary: true, id: 'play', onClick: () => {} }]);
 }
 shell.onHelp = () => showRules(false);
